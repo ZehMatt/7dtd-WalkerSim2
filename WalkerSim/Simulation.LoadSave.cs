@@ -249,7 +249,7 @@ namespace WalkerSim
             }
             catch (Exception ex)
             {
-                Logging.Err("Failed to serialize state, error: {1}", ex.Message);
+                Logging.Err("Failed to serialize state, error: {0}", ex.Message);
                 return false;
             }
 
@@ -296,7 +296,7 @@ namespace WalkerSim
             }
             catch (Exception ex)
             {
-                Logging.Err("Failed to deserializing state, error: {1}", ex.Message);
+                Logging.Err("Failed to deserializing state, error: {0}", ex.Message);
                 return false;
             }
             return true;
