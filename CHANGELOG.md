@@ -1,4 +1,4 @@
-# 2.0.6 (in progress)
+# 2.0.6
 - Fix: At low `PopulationStartPercent` entire biomes could start empty, the initial population is now allocated proportionally per movement system before being split across groups so every biome gets its share.
 - Fix: Respawn position no longer incorrectly defaults to none.
 - Fix: Error on 3.5-experimental where every log call failed with `Method not found: void .Log.Error(string)`, the game logging methods are now resolved at runtime so a single build works across 2.4, 2.6, 3.0, 3.4 and 3.5-experimental.
