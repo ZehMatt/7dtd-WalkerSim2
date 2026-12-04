@@ -11,15 +11,23 @@ namespace WalkerSim
             switch (level)
             {
                 case Logging.Level.Info:
-                    Log.Out($"[WalkerSim] [INF] {message}");
+                    Write(GameApi.Out, UnityEngine.Debug.Log, $"[WalkerSim] [INF] {message}");
                     break;
                 case Logging.Level.Warning:
-                    Log.Warning($"[WalkerSim] [WRN] {message}");
+                    Write(GameApi.Warning, UnityEngine.Debug.LogWarning, $"[WalkerSim] [WRN] {message}");
                     break;
                 case Logging.Level.Error:
-                    Log.Error($"[WalkerSim] [ERR] {message}");
+                    Write(GameApi.Error, UnityEngine.Debug.LogError, $"[WalkerSim] [ERR] {message}");
                     break;
             }
+        }
+
+        static void Write(GameStaticMethod<string> method, Action<object> fallback, string text)
+        {
+            if (method.IsResolved)
+                method.Invoke(text);
+            else
+                fallback(text);
         }
     }
 

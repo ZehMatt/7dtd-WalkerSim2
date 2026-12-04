@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Mono.Cecil;
+using Mono.Cecil.Cil;
 
 namespace CheckApiCompat
 {
@@ -122,46 +123,117 @@ namespace CheckApiCompat
 
             var members = gameApi.Fields
                 .Where(f => f.IsStatic && f.FieldType is GenericInstanceType git
-                    && (git.ElementType.Name.StartsWith("GameMethod") || git.ElementType.Name.StartsWith("GameFunc")))
+                    && (git.ElementType.Name.StartsWith("GameMethod")
+                        || git.ElementType.Name.StartsWith("GameFunc")
+                        || git.ElementType.Name.StartsWith("GameStaticMethod")))
                 .ToList();
             if (members.Count == 0)
                 return 0;
 
-            string dll = Path.Combine(managedDir, target + ".dll");
-            using var gameModule = ModuleDefinition.ReadModule(dll);
+            var staticTypeNames = ReadStaticTypeNames(gameApi);
+            var gameModules = new Dictionary<string, ModuleDefinition>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var f in members)
+            try
             {
-                var git = (GenericInstanceType)f.FieldType;
-                bool isFunc = git.ElementType.Name.StartsWith("GameFunc");
-                var generics = git.GenericArguments;
-                var declaring = generics[0];
-                TypeReference returnType = isFunc ? generics[1] : null;
-                int argStart = isFunc ? 2 : 1;
-                var argTypes = generics.Skip(argStart).ToList();
-
-                string methodName = f.Name;
-                string firstParam = argTypes.Count > 0 ? argTypes[0].Name : null;
-                int minParams = argTypes.Count;
-
-                var type = gameModule.GetType(declaring.FullName);
-                if (type == null)
+                foreach (var f in members)
                 {
-                    failures.Add($"CONTRACT type {declaring.FullName}");
-                    continue;
-                }
+                    var git = (GenericInstanceType)f.FieldType;
+                    bool isStatic = git.ElementType.Name.StartsWith("GameStaticMethod");
+                    bool isFunc = git.ElementType.Name.StartsWith("GameFunc");
+                    var generics = git.GenericArguments;
+                    TypeReference returnType = isFunc ? generics[1] : null;
+                    int argStart = isStatic ? 0 : (isFunc ? 2 : 1);
+                    var argTypes = generics.Skip(argStart).ToList();
 
-                bool ok = type.Methods.Any(m => m.Name == methodName
-                    && m.Parameters.Count >= minParams
-                    && (firstParam == null || (m.Parameters.Count > 0 && m.Parameters[0].ParameterType.Name == firstParam))
-                    && (returnType == null || m.ReturnType.Name == returnType.Name));
-                if (!ok)
-                {
-                    string ret = isFunc ? $", returns {returnType.Name}" : "";
-                    failures.Add($"CONTRACT {declaring.Name}.{methodName}(first={firstParam ?? "any"}, >={minParams} params{ret})");
+                    string typeName;
+                    string assemblyName;
+                    if (isStatic)
+                    {
+                        if (!staticTypeNames.TryGetValue(f.Name, out var qualifiedName))
+                        {
+                            failures.Add($"CONTRACT type <unknown> for {f.Name}");
+                            continue;
+                        }
+                        var parts = qualifiedName.Split(',');
+                        typeName = parts[0].Trim();
+                        assemblyName = parts.Length > 1 ? parts[1].Trim() : target;
+                    }
+                    else
+                    {
+                        typeName = generics[0].FullName;
+                        assemblyName = target;
+                    }
+
+                    string methodName = f.Name;
+                    string firstParam = argTypes.Count > 0 ? argTypes[0].Name : null;
+                    int minParams = argTypes.Count;
+
+                    var type = GetGameModule(gameModules, managedDir, assemblyName)?.GetType(typeName);
+                    if (type == null)
+                    {
+                        failures.Add($"CONTRACT type {typeName} ({assemblyName})");
+                        continue;
+                    }
+
+                    bool ok = type.Methods.Any(m => m.Name == methodName
+                        && m.Parameters.Count >= minParams
+                        && (firstParam == null || (m.Parameters.Count > 0 && m.Parameters[0].ParameterType.Name == firstParam))
+                        && (returnType == null || m.ReturnType.Name == returnType.Name));
+                    if (!ok)
+                    {
+                        string ret = isFunc ? $", returns {returnType.Name}" : "";
+                        failures.Add($"CONTRACT {type.Name}.{methodName}(first={firstParam ?? "any"}, >={minParams} params{ret})");
+                    }
                 }
             }
+            finally
+            {
+                foreach (var module in gameModules.Values)
+                    module?.Dispose();
+            }
             return members.Count;
+        }
+
+        static ModuleDefinition GetGameModule(Dictionary<string, ModuleDefinition> cache, string managedDir, string assemblyName)
+        {
+            if (cache.TryGetValue(assemblyName, out var module))
+                return module;
+
+            string dll = Path.Combine(managedDir, assemblyName + ".dll");
+            try
+            {
+                module = File.Exists(dll) ? ModuleDefinition.ReadModule(dll) : null;
+            }
+            catch
+            {
+                module = null;
+            }
+            cache[assemblyName] = module;
+            return module;
+        }
+
+        static Dictionary<string, string> ReadStaticTypeNames(TypeDefinition gameApi)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            var cctor = gameApi.Methods.FirstOrDefault(m => m.IsConstructor && m.IsStatic);
+            if (cctor == null || !cctor.HasBody)
+                return result;
+
+            string lastString = null;
+            foreach (var ins in cctor.Body.Instructions)
+            {
+                if (ins.OpCode.Code == Code.Ldstr)
+                {
+                    lastString = (string)ins.Operand;
+                }
+                else if (ins.OpCode.Code == Code.Stsfld)
+                {
+                    if (lastString != null)
+                        result[((FieldReference)ins.Operand).Name] = lastString;
+                    lastString = null;
+                }
+            }
+            return result;
         }
 
         static bool IsTarget(IMetadataScope scope, string target)

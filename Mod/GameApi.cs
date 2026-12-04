@@ -19,18 +19,33 @@ namespace WalkerSim
 
         protected abstract bool IsFunc { get; }
 
+        protected virtual Type DeclaringType => GetType().GetGenericArguments()[0];
+
+        protected virtual int ArgStart => IsFunc ? 2 : 1;
+
         internal void Bind(string name)
         {
             Name = name;
-            var generics = GetType().GetGenericArguments();
-            var declaringType = generics[0];
-            int argStart = IsFunc ? 2 : 1;
-            var argTypes = generics.Skip(argStart).ToArray();
+            try
+            {
+                var declaringType = DeclaringType;
+                if (declaringType == null)
+                    return;
 
-            _method = declaringType.GetMethods().FirstOrDefault(m =>
-                m.Name == name &&
-                m.GetParameters().Length >= argTypes.Length &&
-                (argTypes.Length == 0 || m.GetParameters()[0].ParameterType == argTypes[0]));
+                var argTypes = GetType().GetGenericArguments().Skip(ArgStart).ToArray();
+
+                _method = declaringType.GetMethods()
+                    .Where(m =>
+                        m.Name == name &&
+                        m.GetParameters().Length >= argTypes.Length &&
+                        (argTypes.Length == 0 || m.GetParameters()[0].ParameterType == argTypes[0]))
+                    .OrderBy(m => m.GetParameters().Skip(argTypes.Length).Count(p => !p.IsOptional))
+                    .FirstOrDefault();
+            }
+            catch (Exception)
+            {
+                _method = null;
+            }
         }
 
         protected object InvokeCore(object instance, object[] leadingArgs)
@@ -81,6 +96,21 @@ namespace WalkerSim
         public void Invoke(TDeclaring instance, A1 a1, A2 a2) => InvokeCore(instance, new object[] { a1, a2 });
     }
 
+    internal sealed class GameStaticMethod<A1> : GameMember
+    {
+        readonly string _typeName;
+
+        internal GameStaticMethod(string typeName)
+        {
+            _typeName = typeName;
+        }
+
+        protected override bool IsFunc => false;
+        protected override Type DeclaringType => Type.GetType(_typeName);
+        protected override int ArgStart => 0;
+        public void Invoke(A1 a1) => InvokeCore(null, new object[] { a1 });
+    }
+
     internal sealed class GameFunc<TDeclaring, TReturn> : GameMember
     {
         protected override bool IsFunc => true;
@@ -118,6 +148,15 @@ namespace WalkerSim
 
         public static readonly GameFunc<PathAbstractions.SearchDefinition, PathAbstractions.AbstractedLocation, string> GetLocation =
             new GameFunc<PathAbstractions.SearchDefinition, PathAbstractions.AbstractedLocation, string>();
+
+        public static readonly GameStaticMethod<string> Out =
+            new GameStaticMethod<string>("Log, LogLibrary");
+
+        public static readonly GameStaticMethod<string> Warning =
+            new GameStaticMethod<string>("Log, LogLibrary");
+
+        public static readonly GameStaticMethod<string> Error =
+            new GameStaticMethod<string>("Log, LogLibrary");
 
         static GameApi()
         {
