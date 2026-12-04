@@ -1,6 +1,9 @@
 # 2.0.6 (in progress)
 - Fix: At low `PopulationStartPercent` entire biomes could start empty, the initial population is now allocated proportionally per movement system before being split across groups so every biome gets its share.
 - Fix: Respawn position no longer incorrectly defaults to none.
+- Fix: Error on 3.5-experimental where every log call failed with `Method not found: void .Log.Error(string)`, the game logging methods are now resolved at runtime so a single build works across 2.4, 2.6, 3.0, 3.4 and 3.5-experimental.
+- Fix: On dedicated servers the simulation state (`walkersim.bin`) stopped auto-saving when the configuration on disk differed from the saved state, even after `walkersim restart`. The mismatch warning no longer fails without a local player, and restarting the simulation now always re-enables auto-save.
+- Fix: Errors while saving or loading the simulation state are now logged correctly instead of being hidden by a formatting error.
 
 # 2.0.5
 - Fix: Map info parsing no longer throws on 3.0 maps that nest property groups without `name`/`value` attributes in `map_info.xml`.
