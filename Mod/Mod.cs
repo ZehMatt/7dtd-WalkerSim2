@@ -360,31 +360,45 @@ namespace WalkerSim
 
             ResetSimulation(simulation);
 
+            simulation.EnableAutoSave(GetSimulationSaveFile(), 60.0f);
             simulation.Start();
         }
 
-        static void CompareConfig()
+        static bool CompareConfig()
         {
-            var config = LoadConfiguration();
-            if (config == null)
+            try
             {
-                return;
-            }
+                var config = LoadConfiguration();
+                if (config == null)
+                {
+                    return true;
+                }
 
-            var simConfig = Simulation.Instance.Config;
-            if (!simConfig.Compare(config))
-            {
+                var simConfig = Simulation.Instance.Config;
+                if (simConfig.Compare(config))
+                {
+                    return true;
+                }
+
                 var msg = "WalkerSim configuration on disk is different than the configuration in the saved state.\n" +
                     "In order to apply the changes the simulation must be restarted, this can be done using 'walkersim restart' in the console.";
                 Logging.Warn(msg);
 
-                if (Game.IsHost())
+                var localPlayer = GameManager.Instance.myEntityPlayerLocal;
+                if (Game.IsHost() && localPlayer != null)
                 {
                     XUiC_ChatOutput.AddMessage(
-                        GameManager.Instance.myEntityPlayerLocal.PlayerUI.xui,
+                        localPlayer.PlayerUI.xui,
                         EnumGameMessages.Chat,
                         "[FF8C00FF]" + msg);
                 }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Logging.Exception(ex);
+                return false;
             }
         }
 
