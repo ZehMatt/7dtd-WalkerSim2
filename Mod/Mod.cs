@@ -504,6 +504,8 @@ namespace WalkerSim
                 }
 
                 SetSimulationParameters(simulation);
+                FixMissingEntities(simulation);
+
                 simulation.EnableAutoSave(simFile, 60.0f);
             }
 
@@ -829,5 +831,37 @@ namespace WalkerSim
 
             speed = newSpeed;
         }
+
+        private static void FixMissingEntities(Simulation simulation)
+        {
+            var entityClasses = EntityClass.list;
+            var agentsReset = 0;
+
+            foreach (var agent in simulation.Agents)
+            {
+                if (agent.EntityClassId == -1)
+                {
+                    continue;
+                }
+
+                // Check if the class id still exists.
+                if (!entityClasses.ContainsKey(agent.EntityClassId))
+                {
+                    if (agent.CurrentState == Agent.State.Spawned)
+                    {
+                        simulation.MarkAgentDead(agent);
+                    }
+
+                    agent.ResetSpawnData();
+                    agentsReset++;
+                }
+            }
+
+            if (agentsReset > 0)
+            {
+                Logging.Warn("Reset {0} agents with an unknown entity class id", agentsReset);
+            }
+        }
+
     }
 }
